@@ -36,13 +36,9 @@ async function checkEmailRateLimit(
   return { allowed, retryAfterMs };
 }
 
-// Passwords and email-verification links are gone (ADR 0030), but some of
-// their endpoints stay reachable without `emailAndPassword` — the emailOTP
-// plugin's password reset even creates a credential account — so they are
-// switched off outright, along with the OTP flows other than sign-in.
+// 邮箱密码登录已启用，仅保留邮箱 OTP 的登录码功能（可选）。
+// 密码重置等路径保持禁用。
 const DISABLED_AUTH_PATHS = [
-  "/sign-in/email",
-  "/sign-up/email",
   "/change-password",
   "/request-password-reset",
   "/reset-password",
@@ -66,18 +62,15 @@ export function getAuth({ db, env }: { db: DB; env: Env }) {
     BETTER_AUTH_SECRET,
     BETTER_AUTH_URL,
     LOCALE,
-    GITHUB_CLIENT_ID,
-    GITHUB_CLIENT_SECRET,
   } = serverEnv(env);
   const config = createAuthConfig();
 
   return betterAuth({
     ...config,
-    socialProviders: {
-      github: {
-        clientId: GITHUB_CLIENT_ID,
-        clientSecret: GITHUB_CLIENT_SECRET,
-      },
+    // 启用邮箱密码登录，移除 GitHub OAuth
+    emailAndPassword: {
+      enabled: true,
+      autoSignIn: true,
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
@@ -86,8 +79,6 @@ export function getAuth({ db, env }: { db: DB; env: Env }) {
             typeof ctx.body?.email === "string" ? ctx.body.email.trim() : "";
           if (!email) return;
 
-          // Per-email limit: 5 Sign-in Codes per hour. A code creates a User
-          // for any email, so refusing openly reveals nothing about Users.
           const limit = await checkEmailRateLimit("sign-in-code", email);
           if (limit.allowed) return;
 
@@ -141,8 +132,6 @@ export function getAuth({ db, env }: { db: DB; env: Env }) {
         allowedAttempts: 3,
         storeOTP: "hashed",
         sendVerificationOTP: async ({ email, otp, type }) => {
-          // Only Sign-in Codes are emailed; the other OTP types belong to
-          // flows this blog does not offer.
           if (type !== "sign-in") return;
 
           const emailHtml = renderToStaticMarkup(
@@ -169,9 +158,6 @@ export function getAuth({ db, env }: { db: DB; env: Env }) {
       }),
     ],
     disabledPaths: DISABLED_AUTH_PATHS,
-    // handleAuthRequest rate limits auth POSTs through the RateLimiter Durable
-    // Object; Better Auth's per-isolate limiter would answer the Sign-in Code
-    // paths first, with a different 429 shape.
     rateLimit: { enabled: false },
     database: drizzleAdapter(db, {
       provider: "sqlite",
@@ -200,14 +186,8 @@ export function getAuth({ db, env }: { db: DB; env: Env }) {
 export type Auth = ReturnType<typeof getAuth>;
 export type Session = Auth["$Infer"]["Session"];
 
-// Building an instance costs milliseconds of CPU, and SSR evaluates a fresh
-// oRPC context for every procedure call, so instances are keyed by the
-// request's ExecutionContext: each Worker invocation gets its own, and every
-// context and the session query within it share it. An instance never
-// outlives its request, since its hooks hold that request's env and db.
 const authByRequest = new WeakMap<ExecutionContext<unknown>, Auth>();
 
-/** The request's Better Auth instance, built on first use. */
 export function getRequestAuth({
   db,
   env,
