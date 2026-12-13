@@ -1,6 +1,6 @@
 import { formatPublicPostDate } from "@/features/posts/utils/format-public-post-date";
 import { Link } from "@tanstack/react-router";
-import { BookOpen, Calendar, Edit, Tag, type LucideIcon } from "lucide-react";
+import { BookOpen, Calendar, Tag, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   withCategoryFilter,
@@ -51,10 +51,6 @@ export function PostMeta({ post, className }: PostMetaProps) {
     ? "fuwari-meta-text transition fuwari-text-50 hover:text-(--theme-accent) whitespace-nowrap"
     : "fuwari-expand-animation fuwari-meta-text rounded-md px-1.5 py-1 -m-1.5 transition fuwari-text-50 hover:text-(--theme-accent) whitespace-nowrap";
   const published = post.publishedAt;
-  const updated = post.updatedAt;
-  const isUpdated = Boolean(
-    published && updated && published.getTime() !== updated.getTime(),
-  );
 
   return (
     <div
@@ -75,18 +71,7 @@ export function PostMeta({ post, className }: PostMetaProps) {
         </time>
       </MetaItem>
 
-      {/* Update date */}
-      {isUpdated && (
-        <MetaItem icon={Edit}>
-          <time
-            dateTime={updated?.toISOString()}
-            className="fuwari-meta-text fuwari-text-50"
-          >
-            {formatPublicPostDate(updated)}
-          </time>
-        </MetaItem>
-      )}
-
+      {/* Category */}
       <MetaItem icon={BookOpen}>
         {post.category ? (
           <Link
