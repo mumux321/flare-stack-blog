@@ -106,14 +106,21 @@ async function invalidateTagRelatedCache(
   });
 }
 
-export const createTag = async (context: DbContext, data: CreateTagInput) => {
+export const createTag = async (
+  context: DbContext & { executionCtx: ExecutionContext },
+  data: CreateTagInput,
+) => {
   const exists = await TagRepo.nameExists(context.db, data.name);
   if (exists) {
     return err({ reason: "TAG_NAME_ALREADY_EXISTS" });
   }
 
   try {
-    return ok(await TagRepo.insertTag(context.db, { name: data.name }));
+    const tag = await TagRepo.insertTag(context.db, { name: data.name });
+    context.executionCtx.waitUntil(
+      invalidateTagRelatedCache(context, []),
+    );
+    return ok(tag);
   } catch (error) {
     // A concurrent create or rename took the name after the check.
     if (isUniqueViolation(error, TAG_NAME)) {
